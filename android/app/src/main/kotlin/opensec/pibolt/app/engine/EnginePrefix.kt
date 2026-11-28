@@ -212,12 +212,15 @@ class EnginePrefix(
     private val assets: AssetSource,
     /** Threads that unpack at once. */
     private val workers: Int = Runtime.getRuntime().availableProcessors().coerceIn(2, 4),
+    /** Told each step of the setup, for the trace a crash the app cannot catch leaves behind. */
+    private val onStep: (String) -> Unit = {},
 ) {
     /**
      * Brings the prefix up to date with [manifest]. Cheap when nothing changed (one small file read); after an install or
      * update it recreates the links and copies files. Returns true when it did the full setup.
      */
     fun ensure(manifest: EngineManifest): Boolean {
+        onStep("prefix: ensure ${manifest.engine} (${manifest.trees.size} trees, ${manifest.files.size} files, ${manifest.links.size} links)")
         for (dir in listOf(paths.tmp, paths.etc, paths.bin, paths.projects)) dir.mkdirs()
         val stamp = stampFor(manifest)
         if (paths.stamp.isFile && runCatching { paths.stamp.readText() }.getOrNull() == stamp) return false
@@ -243,6 +246,7 @@ class EnginePrefix(
      * links and the small files. The steps that may overlap run in the same order as one after another would.
      */
     private fun install(manifest: EngineManifest) {
+        onStep("prefix: installing the pack")
         paths.stamp.delete()
         removeLinks(paths.prefix.toPath())
         val staging = File(paths.prefix, STAGING)
@@ -277,6 +281,7 @@ class EnginePrefix(
             if (extension.modules != null && !keepModules) unpacks += Unpack(extension.modules, modules, key, tree = null)
         }
         paths.packageDir.deleteRecursively()
+        onStep("prefix: copying ${unpacks.size} zips and ${ownFiles.size} extension files")
 
         val pool = Executors.newFixedThreadPool(workers)
         try {
@@ -289,6 +294,7 @@ class EnginePrefix(
             runAll(pool, first)
 
             // 2. Every zip's entries, in chunks across the workers.
+            onStep("prefix: unpacking ${zips.size} zips")
             val open = zips.map { (zip, unpack) -> ZipFile(zip) to unpack }
             try {
                 val chunks = ArrayList<Callable<Unit>>()
@@ -333,7 +339,9 @@ class EnginePrefix(
             assets.open(file.asset).use { input -> copyAtomically(input, File(paths.prefix, file.path)) }
         }
         // Not fatal: without the entries Pi just runs without the extensions (the next pack update tries again).
+        onStep("prefix: registering bundled extensions")
         BundledExtensions.register(paths.agentDir, manifest.extensions.map { File(paths.extensionsDir, it.name).path }, paths.extensionsDir.path)
+        onStep("prefix: installed")
     }
 
     /** A zip asset to unpack into [into]; [key] goes into its marker once complete; [tree] when it is a runtime tree. */

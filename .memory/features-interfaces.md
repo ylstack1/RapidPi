@@ -41,7 +41,7 @@
 ## Android app (android/)
 
 - The app is documented in `android/FEATURES.md` and `android/DESIGN.md`; the engine it runs is `android/engine/` (CONTRACT.md).
-- A launch failure used to end the process when the engine path ran (only reachable when the APK's `applicationId` matches the pack): `LocalEngine`'s I/O coroutine or the engine's stdout reader thread threw. Now `LocalEngine`'s scope carries a `CoroutineExceptionHandler` that reports it as `EngineStatus.Failed`, one dropped RPC record never ends the process, and `CrashLog` writes the trace to `noBackupFilesDir` and `getExternalFilesDir` (`crash-last.txt`) before Android's own handler runs.
+- A launch failure used to end the process when the engine path ran (only reachable when the APK's `applicationId` matches the pack): `LocalEngine`'s I/O coroutine or the engine's stdout reader thread threw. Now `LocalEngine`'s scope carries a `CoroutineExceptionHandler` that reports it as `EngineStatus.Failed`, the setup catches `Throwable` (an `Error` during the first unpack is not an `Exception`), one dropped RPC record never ends the process, and `CrashLog` writes the trace to `noBackupFilesDir` and `getExternalFilesDir` (`crash-last.txt`) before Android's own handler runs. `EngineTrace` appends one line per setup step to `engine-trace.txt` in the same places, because a death the app cannot catch leaves no other readable trace on the phone.
 
 ## Provider and settings compatibility
 

@@ -157,8 +157,9 @@ class LocalEngine(private val app: PiBoltApp) : EngineApi {
                 ensureSpare()
             } catch (e: CancellationException) {
                 throw e
-            } catch (e: Exception) {
+            } catch (e: Throwable) {
                 // The scope's handler reports it; this only keeps a later line from running on a failed setup.
+                trace("prepare failed: ${e.javaClass.name} ${e.message}")
                 Log.w(TAG, "prepare failed", e)
             }
         }
@@ -536,19 +537,29 @@ class LocalEngine(private val app: PiBoltApp) : EngineApi {
         }
         val m = loaded.getOrThrow()
         _status.value = EngineStatus.Preparing("Setting up the engine")
+        trace("ensureSetup: pack ${m.engine}, glibc ${m.glibc}")
         try {
-            val prefix = EnginePrefix(paths, AndroidAssets(app.assets))
+            val prefix = EnginePrefix(paths, AndroidAssets(app.assets)) { trace(it) }
             val full = prefix.ensure(m)
             // Leftovers of a previous app process (its engines are gone with it).
+            trace("ensureSetup: prefix ready (kept ${prefix.kept.size} trees)")
             runCatching { reaper.reapOrphans() }
             dns.start()
+            trace("ensureSetup: installing the app's extensions")
             AppExtension.install(paths.agentDir)
             BackgroundJobs.install(paths.agentDir, app.assets)
             PreviewExtension.install(paths.agentDir) { app.assets.open(PreviewExtension.ASSET) }
             GithubExtension.install(paths.agentDir, app.assets)
+            trace("ensureSetup: ready")
             val how = if (full) "installed (kept ${prefix.kept.size} unchanged trees)" else "up to date"
             Log.i(TAG, "prepare: prefix $how, ${SystemClock.elapsedRealtime() - started} ms (engine ${m.engine}, glibc ${m.glibc})")
-        } catch (e: Exception) {
+        } catch (e: CancellationException) {
+            throw e
+        } catch (e: Throwable) {
+            // An Error (out of memory while the first pack is unpacked, say) is not an Exception: catching only those
+            // used to let it reach the default handler and end the process, so the launch closed itself with the
+            // "Setting up the engine" banner on screen and nothing said about the reason.
+            trace("ensureSetup failed: ${e.javaClass.name} ${e.message}")
             Log.e(TAG, "prefix setup failed", e)
             _status.value = EngineStatus.Failed(setupFailure(e), e.toString(), canRetry = true)
             return null
@@ -561,6 +572,7 @@ class LocalEngine(private val app: PiBoltApp) : EngineApi {
     /** What Home shows when engine work ended with an uncaught exception instead of an engine failure. */
     private fun failed(e: Throwable) {
         if (e is CancellationException) return
+        trace("failed: ${e.javaClass.name} ${e.message}")
         Log.e(TAG, "engine work failed", e)
         _status.value = EngineStatus.Failed(
             "The engine work failed: ${e.message ?: e.javaClass.simpleName}",
@@ -568,6 +580,19 @@ class LocalEngine(private val app: PiBoltApp) : EngineApi {
             canRetry = true,
         )
     }
+
+    /**
+     * One line in the startup trace (EngineTrace), also to logcat. Written as each step happens, because a death the
+     * app cannot catch (a native one, or an [Error] such as an out-of-memory during the first unpack) leaves no other
+     * trace on the phone.
+     */
+    private fun trace(message: String) {
+        Log.i(TAG, message)
+        EngineTrace.step(traceDirs, message)
+    }
+
+    /** Where the trace goes: the internal files dir, and the external one a file manager can read. */
+    private val traceDirs by lazy { listOf(app.noBackupFilesDir, app.getExternalFilesDir(null) ?: app.noBackupFilesDir) }
 
     /** Start the spare engine unless there is one (or the app is in the background). */
     private suspend fun ensureSpare() {
