@@ -26,6 +26,8 @@ Remote branches (`origin/`):
 ## Recent commits on main
 
 ```
+49fb639c6 fix(ci): always upload debug APK artifact
+ff90d3e29 docs(memory): update git-status with engine pack tag fix
 7357497b0 fix(ci): resolve engine pack tag excluding pre-releases
 b5a7fae59 docs(memory): update git-status with ci-runner merge
 ed9c87ebc fix(android): fix remaining CiRunnerSection.kt compile errors
@@ -46,9 +48,13 @@ afe0b21f8 feat(android): add CI/build runner settings for heavy tasks
 
 `.github/workflows/android-debug.yml`: `gh release list --limit 1` was returning `android-v9` (the most recent pre-release with APK assets, no `rapid-pi-engine-pack.zip`), causing `curl 404`. Added `--exclude-pre-releases` so it resolves to `v1.1.2` (the "Packed Engine" release with the engine pack zip) by default.
 
+### Debug APK artifact upload always (commit 49fb639c6)
+
+`.github/workflows/android-debug.yml`: Changed artifact upload condition from `if: ${{ github.event_name == 'pull_request' }}` to `if: always()`, so the debug APK is uploaded as a workflow artifact on every run including manual `workflow_dispatch`, not just pull requests.
+
 ### CI runner settings (merged)
 
-Feature merged into `main`. Debug APK builds successfully. Debug APK artifact upload is skipped on `workflow_dispatch` triggers due to `if: ${{ github.event_name == 'pull_request' }}` in `.github/workflows/android-debug.yml` — change to `if: always()` if you want artifacts on manual runs too.
+Feature merged into `main`. Debug APK builds successfully.
 
 ## Version
 
