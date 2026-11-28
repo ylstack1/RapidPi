@@ -7,6 +7,8 @@ import android.os.Process
 import android.os.SystemClock
 import android.util.Log
 import androidx.core.content.edit
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.CoroutineExceptionHandler
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -74,7 +76,15 @@ import java.util.concurrent.atomic.AtomicInteger
  * the disk or spawns runs on [Dispatchers.IO]; nothing here blocks the main thread.
  */
 class LocalEngine(private val app: PiBoltApp) : EngineApi {
-    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
+    /**
+     * The engine's own work (setup, spare, opens) may fail with something no caller of it catches. Such an exception on
+     * an I/O coroutine reaches Android's default handler and ends the app, which is why a failed setup here used to take
+     * the launch with it: Home saw nothing but the app closing. Handled here instead, it shows up as a failed engine on
+     * Home, with the reason in the banner's details.
+     */
+    private val failure = CoroutineExceptionHandler { _, e -> failed(e) }
+
+    private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO + failure)
     private val paths = EnginePaths(
         prefix = EnginePaths.prefixFor(app.packageName),
         dataDir = EnginePaths.dataFor(app.packageName),
@@ -142,8 +152,15 @@ class LocalEngine(private val app: PiBoltApp) : EngineApi {
         // Credentials first: Home decides on the first-run key sheet from them, and they need no prefix.
         auth.refresh()
         prepareJob = scope.launch {
-            if (ensureSetup() == null) return@launch
-            ensureSpare()
+            try {
+                if (ensureSetup() == null) return@launch
+                ensureSpare()
+            } catch (e: CancellationException) {
+                throw e
+            } catch (e: Exception) {
+                // The scope's handler reports it; this only keeps a later line from running on a failed setup.
+                Log.w(TAG, "prepare failed", e)
+            }
         }
     }
 
@@ -539,6 +556,17 @@ class LocalEngine(private val app: PiBoltApp) : EngineApi {
         manifest = m
         if (_status.value !is EngineStatus.Ready) _status.value = EngineStatus.Ready(m.engine)
         m
+    }
+
+    /** What Home shows when engine work ended with an uncaught exception instead of an engine failure. */
+    private fun failed(e: Throwable) {
+        if (e is CancellationException) return
+        Log.e(TAG, "engine work failed", e)
+        _status.value = EngineStatus.Failed(
+            "The engine work failed: ${e.message ?: e.javaClass.simpleName}",
+            e.toString(),
+            canRetry = true,
+        )
     }
 
     /** Start the spare engine unless there is one (or the app is in the background). */

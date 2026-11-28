@@ -590,11 +590,16 @@ class LocalBackend(
                 maxRecord = MAX_RECORD_BYTES,
                 onOversized = { stderr.add("[app] skipped an RPC record of $it bytes") },
                 onRecord = { record ->
-                    // A record that parses into more than the heap holds is dropped, not allowed to end the app.
+                    // A record the app cannot handle is dropped, never allowed to end the app: this thread is not the
+                    // main thread, so an exception here would end the process (the app closing itself about a second
+                    // after the engine's first line). What was dropped is kept in the engine's stderr, which the
+                    // session's details sheet shows.
                     try {
                         route(record)
                     } catch (e: OutOfMemoryError) {
                         stderr.add("[app] dropped an RPC record of ${record.length} characters: out of memory")
+                    } catch (e: Throwable) {
+                        stderr.add("[app] dropped an RPC record of ${record.length} characters: $e")
                     }
                 },
             )

@@ -150,6 +150,7 @@ class PiBoltApp : Application() {
 
     override fun onCreate() {
         super.onCreate()
+        catchFatal()
         hosts = HostStore(this)
         settings = SettingsStore(this)
         spend = SpendStore(filesDir)
@@ -192,6 +193,25 @@ class PiBoltApp : Application() {
             override fun onActivitySaveInstanceState(activity: Activity, outState: Bundle) = Unit
             override fun onActivityDestroyed(activity: Activity) = Unit
         })
+    }
+
+    /**
+     * Keep the trace of an exception that is about to end this process (a dead app says nothing to the user, so a
+     * crash no one can see cannot be diagnosed), then let Android's own handler finish as it would without this.
+     */
+    private fun catchFatal() {
+        val previous = Thread.getDefaultUncaughtExceptionHandler()
+        Thread.setDefaultUncaughtExceptionHandler { thread, error ->
+            val external = getExternalFilesDir(null) ?: filesDir
+            CrashLog.write(thread, error, appVersion, listOf(noBackupFilesDir, external))
+            if (previous != null) previous.uncaughtException(thread, error) else killProcessSelf()
+        }
+    }
+
+    /** No handler was installed before this one: the process goes, as Android's own would have it. */
+    private fun killProcessSelf() {
+        android.os.Process.killProcess(android.os.Process.myPid())
+        kotlin.system.exitProcess(2)
     }
 
     /** Connect to a paired computer (or return the live session with it). */

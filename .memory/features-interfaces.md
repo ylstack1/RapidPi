@@ -38,6 +38,11 @@
 - **Herdr** — Rapid Pi shows as `rapid-pi` in a Herdr pane; restart reopens conversation; disable with `"-builtin:herdr"` in extensions setting
 - **Optional installer extensions:** `opensec-pi-subagents`, `opensec-pi-todo`, `opensec-pi-fff`
 
+## Android app (android/)
+
+- The app is documented in `android/FEATURES.md` and `android/DESIGN.md`; the engine it runs is `android/engine/` (CONTRACT.md).
+- A launch failure used to end the process when the engine path ran (only reachable when the APK's `applicationId` matches the pack): `LocalEngine`'s I/O coroutine or the engine's stdout reader thread threw. Now `LocalEngine`'s scope carries a `CoroutineExceptionHandler` that reports it as `EngineStatus.Failed`, one dropped RPC record never ends the process, and `CrashLog` writes the trace to `noBackupFilesDir` and `getExternalFilesDir` (`crash-last.txt`) before Android's own handler runs.
+
 ## Provider and settings compatibility
 
 - Uses Pi's agent directory (`~/.pi/agent`) and shared `packages` list
